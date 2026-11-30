@@ -1,0 +1,50 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: taskflow-sa, namespace: taskflow}
+automountServiceAccountToken: false
+---
+# read-only access for developers (bind to your IdP group)
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: taskflow-readonly, namespace: taskflow}
+rules:
+  - apiGroups: [""]
+    resources: [pods, pods/log, services, configmaps, events]
+    verbs: [get, list, watch]
+  - apiGroups: [apps]
+    resources: [deployments, replicasets]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: developers-readonly, namespace: taskflow}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: taskflow-readonly}
+subjects: [{apiGroup: rbac.authorization.k8s.io, kind: Group, name: taskflow-developers}]
+---
+# least-privilege identity used by Jenkins for blue-green releases (no secrets, no cluster scope)
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: jenkins-deployer, namespace: taskflow}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: taskflow-deployer, namespace: taskflow}
+rules:
+  - apiGroups: [apps]
+    resources: [deployments, deployments/scale, replicasets]
+    verbs: [get, list, watch, patch, update]
+  - apiGroups: [""]
+    resources: [services]
+    verbs: [get, list, patch]
+  - apiGroups: [""]
+    resources: [pods, pods/log]
+    verbs: [get, list, watch, create, delete]
+  - apiGroups: [""]
+    resources: [pods/attach]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: jenkins-deployer, namespace: taskflow}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: taskflow-deployer}
+subjects: [{kind: ServiceAccount, name: jenkins-deployer, namespace: taskflow}]

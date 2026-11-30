@@ -1,0 +1,30 @@
+# kubectl apply -f gitops/argocd/application.yaml   (after installing ArgoCD, see docs/DEMO_GUIDE.md)
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: taskflow
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/YOUR_GITHUB_USER/taskflow-devops.git   # <-- change me
+    targetRevision: main
+    path: k8s/base
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: taskflow
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true            # manual `kubectl edit` drift is reverted automatically
+    syncOptions: [CreateNamespace=true]
+  # Traffic switching (blue-green script) and autoscaling change these fields at runtime;
+  # Git remains the source of truth for everything else.
+  ignoreDifferences:
+    - group: ""
+      kind: Service
+      name: taskflow
+      jsonPointers: [/spec/selector]
+    - group: apps
+      kind: Deployment
+      jsonPointers: [/spec/replicas, /spec/template/spec/containers/0/image]

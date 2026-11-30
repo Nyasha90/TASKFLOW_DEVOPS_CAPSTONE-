@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: taskflow-config
+  namespace: taskflow
+data:
+  LOG_LEVEL: "INFO"
+  POSTGRES_DB: "taskflow"
+  POSTGRES_HOST: "postgres"

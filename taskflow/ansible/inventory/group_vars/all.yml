@@ -1,0 +1,7 @@
+# shared variables - used with:  ansible-playbook -e @group_vars_all.yml ...  (site.yml loads it automatically)
+app_namespace: taskflow
+app_image_repo: YOUR_DOCKERHUB_USER/taskflow
+app_image_tag: latest
+app_log_level: INFO
+timezone: Asia/Kolkata
+base_packages: [git, curl, vim, htop, ufw, ca-certificates, python3-pip, chrony]

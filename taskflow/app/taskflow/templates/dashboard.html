@@ -1,0 +1,121 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="card" id="next-card"><strong>Focus next:</strong> <span id="next-text">loading...</span></section>
+<div id="timer" class="timer hidden">
+  <span>Focusing on <b id="timer-task"></b> - <span id="timer-clock">00:00</span></span>
+  <button id="timer-stop">Stop &amp; log</button>
+</div>
+
+<section class="card">
+  <h2>Add task</h2>
+  <form id="task-form" class="row">
+    <input name="title" placeholder="What needs doing?" required maxlength="120">
+    <label>Importance
+      <select name="importance"><option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option></select>
+    </label>
+    <label>Due <input type="date" name="due_date"></label>
+    <button type="submit">Add</button>
+  </form>
+  <p id="form-error" class="flash error hidden"></p>
+</section>
+
+<section class="stats" id="stats"></section>
+<section class="matrix" id="matrix"></section>
+
+<script>
+const LABELS = {Q1: "Do first", Q2: "Schedule", Q3: "Quick win / delegate", Q4: "Later"};
+let timer = null;
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, {headers: {"Content-Type": "application/json"}, credentials: "same-origin", ...opts});
+  if (res.status === 401) { location = "/login"; return null; }
+  const body = res.status === 204 ? null : await res.json();
+  if (!res.ok) throw new Error((body && (body.details ? Object.values(body.details).join(", ") : body.error)) || "Request failed");
+  return body;
+}
+
+function el(tag, text, cls) {
+  const e = document.createElement(tag);
+  if (text !== undefined) e.textContent = text;
+  if (cls) e.className = cls;
+  return e;
+}
+
+function button(label, handler, cls) {
+  const b = el("button", label, cls || "small");
+  b.addEventListener("click", handler);
+  return b;
+}
+
+function taskCard(t) {
+  const card = el("article", undefined, "task");
+  card.appendChild(el("h3", t.title));
+  const meta = ["score " + t.priority_score, "importance " + t.importance];
+  if (t.due_date) meta.push("due " + t.due_date);
+  if (t.focus_minutes) meta.push(t.focus_minutes + " min focus");
+  card.appendChild(el("p", meta.join(" · "), "muted"));
+  const actions = el("div", undefined, "actions");
+  actions.appendChild(button("Focus", () => startTimer(t)));
+  actions.appendChild(button("Done", async () => { await api(`/api/tasks/${t.id}/complete`, {method: "POST"}); load(); }));
+  actions.appendChild(button("Delete", async () => { await api(`/api/tasks/${t.id}`, {method: "DELETE"}); load(); }, "small danger"));
+  card.appendChild(actions);
+  return card;
+}
+
+async function load() {
+  const [tasks, stats, next] = await Promise.all([api("/api/tasks?status=open"), api("/api/stats"), api("/api/next")]);
+  const matrix = document.getElementById("matrix");
+  matrix.replaceChildren();
+  for (const q of ["Q1", "Q2", "Q3", "Q4"]) {
+    const box = el("div", undefined, "quad " + q);
+    box.appendChild(el("h2", LABELS[q]));
+    const items = tasks.filter(t => t.quadrant === q);
+    if (!items.length) box.appendChild(el("p", "Nothing here", "muted"));
+    items.forEach(t => box.appendChild(taskCard(t)));
+    matrix.appendChild(box);
+  }
+  const s = document.getElementById("stats");
+  s.replaceChildren();
+  [["Open", stats.open], ["Done", stats.done], ["Overdue", stats.overdue], ["Focus min", stats.focus_minutes]]
+    .forEach(([k, v]) => { const c = el("div", undefined, "stat"); c.appendChild(el("b", v)); c.appendChild(el("span", k)); s.appendChild(c); });
+  document.getElementById("next-text").textContent = next.title ? `${next.title} (${next.quadrant_label})` : next.message;
+}
+
+function startTimer(t) {
+  timer = {id: t.id, start: Date.now()};
+  document.getElementById("timer-task").textContent = t.title;
+  document.getElementById("timer").classList.remove("hidden");
+  clearInterval(timer.tick);
+  timer.tick = setInterval(() => {
+    const sec = Math.floor((Date.now() - timer.start) / 1000);
+    document.getElementById("timer-clock").textContent =
+      String(Math.floor(sec / 60)).padStart(2, "0") + ":" + String(sec % 60).padStart(2, "0");
+  }, 500);
+}
+
+document.getElementById("timer-stop").addEventListener("click", async () => {
+  if (!timer) return;
+  clearInterval(timer.tick);
+  const minutes = Math.min(240, Math.max(1, Math.round((Date.now() - timer.start) / 60000)));
+  await api(`/api/tasks/${timer.id}/focus`, {method: "POST", body: JSON.stringify({minutes})});
+  timer = null;
+  document.getElementById("timer").classList.add("hidden");
+  load();
+});
+
+document.getElementById("task-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const f = new FormData(e.target);
+  const err = document.getElementById("form-error");
+  try {
+    await api("/api/tasks", {method: "POST", body: JSON.stringify({
+      title: f.get("title"), importance: Number(f.get("importance")), due_date: f.get("due_date") || null})});
+    err.classList.add("hidden");
+    e.target.reset();
+    load();
+  } catch (ex) { err.textContent = ex.message; err.classList.remove("hidden"); }
+});
+
+load();
+</script>
+{% endblock %}

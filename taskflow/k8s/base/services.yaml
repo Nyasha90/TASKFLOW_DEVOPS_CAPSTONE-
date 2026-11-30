@@ -1,0 +1,25 @@
+# "taskflow" is the live service. Its selector decides which colour gets traffic (blue-green switch).
+apiVersion: v1
+kind: Service
+metadata:
+  name: taskflow
+  namespace: taskflow
+  labels: {app: taskflow, role: metrics}
+spec:
+  selector: {app: taskflow, version: blue}
+  ports: [{name: http, port: 80, targetPort: http}]
+---
+# per-colour services so a new release can be smoke-tested before it receives live traffic
+apiVersion: v1
+kind: Service
+metadata: {name: taskflow-blue, namespace: taskflow}
+spec:
+  selector: {app: taskflow, version: blue}
+  ports: [{name: http, port: 80, targetPort: http}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: taskflow-green, namespace: taskflow}
+spec:
+  selector: {app: taskflow, version: green}
+  ports: [{name: http, port: 80, targetPort: http}]

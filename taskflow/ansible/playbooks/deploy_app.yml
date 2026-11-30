@@ -1,0 +1,26 @@
+---
+- name: Deploy TaskFlow to Kubernetes
+  hosts: taskflow
+  environment:
+    KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+  tasks:
+    - name: Copy manifests
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../../k8s/"
+        dest: /opt/taskflow/k8s/
+        mode: preserve
+    - name: Pin image repository and tag
+      ansible.builtin.replace:
+        path: /opt/taskflow/k8s/base/kustomization.yaml
+        regexp: "{{ item.regexp }}"
+        replace: "{{ item.replace }}"
+      loop:
+        - {regexp: 'newName: .*', replace: 'newName: docker.io/{{ app_image_repo }}'}
+        - {regexp: 'newTag: .*', replace: 'newTag: "{{ app_image_tag }}"'}
+    - name: Apply manifests
+      ansible.builtin.command: k3s kubectl apply -k /opt/taskflow/k8s/base
+      register: apply
+      changed_when: "'configured' in apply.stdout or 'created' in apply.stdout"
+    - name: Wait for rollout
+      ansible.builtin.command: k3s kubectl -n {{ app_namespace }} rollout status deployment/taskflow-blue --timeout=180s
+      changed_when: false

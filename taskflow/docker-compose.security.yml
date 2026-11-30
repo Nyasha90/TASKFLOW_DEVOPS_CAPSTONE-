@@ -1,0 +1,5 @@
+# Stand-alone SonarQube (already included in jenkins/docker-compose.jenkins.yml)
+services:
+  sonarqube:
+    image: sonarqube:10.6-community
+    ports: ["9000:9000"]

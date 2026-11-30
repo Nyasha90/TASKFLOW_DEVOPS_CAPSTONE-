@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Sign in' if mode == 'login' else 'Create account' }} - TaskFlow{% endblock %}
+{% block content %}
+<section class="card narrow">
+  <h1>{{ 'Sign in' if mode == 'login' else 'Create account' }}</h1>
+  <form method="post">
+    <label>Username <input name="username" required minlength="3" maxlength="40" autocomplete="username"></label>
+    <label>Password <input name="password" type="password" required minlength="{{ 1 if mode == 'login' else 8 }}" autocomplete="{{ 'current-password' if mode == 'login' else 'new-password' }}"></label>
+    <button type="submit">{{ 'Sign in' if mode == 'login' else 'Register' }}</button>
+  </form>
+  <p class="muted">
+    {% if mode == 'login' %}New here? <a href="{{ url_for('web.register') }}">Create an account</a>
+    {% else %}Already registered? <a href="{{ url_for('web.login') }}">Sign in</a>{% endif %}
+  </p>
+</section>
+{% endblock %}

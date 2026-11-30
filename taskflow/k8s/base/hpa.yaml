@@ -1,0 +1,23 @@
+# Needs metrics-server (bundled with k3s).  An HPA does nothing while its target is at 0 replicas,
+# so the idle colour stays idle until the blue-green script scales it up.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata: {name: taskflow-blue, namespace: taskflow}
+spec:
+  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: taskflow-blue}
+  minReplicas: 2
+  maxReplicas: 6
+  metrics:
+    - type: Resource
+      resource: {name: cpu, target: {type: Utilization, averageUtilization: 70}}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata: {name: taskflow-green, namespace: taskflow}
+spec:
+  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: taskflow-green}
+  minReplicas: 2
+  maxReplicas: 6
+  metrics:
+    - type: Resource
+      resource: {name: cpu, target: {type: Utilization, averageUtilization: 70}}

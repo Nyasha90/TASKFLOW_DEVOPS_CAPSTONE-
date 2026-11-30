@@ -1,0 +1,42 @@
+---
+- name: Baseline configuration management
+  hosts: taskflow
+  tasks:
+    - name: Base packages
+      ansible.builtin.apt:
+        name: "{{ base_packages }}"
+        state: present
+        update_cache: true
+    - name: Timezone
+      community.general.timezone:
+        name: "{{ timezone }}"
+    - name: Time sync service
+      ansible.builtin.service: {name: chrony, state: started, enabled: true}
+    - name: Firewall - allow required ports first (avoid locking ourselves out)
+      community.general.ufw:
+        rule: allow
+        port: "{{ item }}"
+        proto: tcp
+      loop: ["22", "80", "443", "6443"]
+    - name: Firewall - default deny incoming
+      community.general.ufw: {state: enabled, policy: deny, direction: incoming}
+    - name: SSH - disable password login and root login
+      ansible.builtin.lineinfile:
+        path: /etc/ssh/sshd_config
+        regexp: "^#?{{ item.key }} "
+        line: "{{ item.key }} {{ item.value }}"
+        validate: sshd -t -f %s
+      loop:
+        - {key: PasswordAuthentication, value: "no"}
+        - {key: PermitRootLogin, value: "no"}
+      notify: Restart ssh
+    - name: Application config directory
+      ansible.builtin.file: {path: /etc/taskflow, state: directory, mode: "0755"}
+    - name: Render application environment file
+      ansible.builtin.template:
+        src: ../templates/app.env.j2
+        dest: /etc/taskflow/app.env
+        mode: "0644"
+  handlers:
+    - name: Restart ssh
+      ansible.builtin.service: {name: ssh, state: restarted}

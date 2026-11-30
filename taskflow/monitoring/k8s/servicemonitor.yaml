@@ -1,0 +1,30 @@
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: taskflow
+  namespace: taskflow
+  labels: {app: taskflow}
+spec:
+  selector:
+    matchLabels: {app: taskflow, role: metrics}
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 15s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: taskflow-alerts
+  namespace: taskflow
+spec:
+  groups:
+    - name: taskflow
+      rules:
+        - alert: TaskflowDown
+          expr: up{job=~".*taskflow.*"} == 0
+          for: 1m
+          labels: {severity: critical}
+        - alert: PodCrashLooping
+          expr: increase(kube_pod_container_status_restarts_total{namespace="taskflow"}[15m]) > 3
+          labels: {severity: warning}

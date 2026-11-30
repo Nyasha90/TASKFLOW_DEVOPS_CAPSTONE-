@@ -1,0 +1,43 @@
+# Centralised logging for the compose stack:
+#   docker compose -f docker-compose.yml -f docker-compose.logging.yml up -d --build
+# Kibana: http://localhost:5601  -> create data view "taskflow-*"
+services:
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:7.17.22
+    container_name: taskflow-es
+    environment:
+      discovery.type: single-node
+      ES_JAVA_OPTS: "-Xms512m -Xmx512m"
+    volumes: [esdata:/usr/share/elasticsearch/data]
+    ports: ["9200:9200"]
+    networks: [backend]
+  kibana:
+    image: docker.elastic.co/kibana/kibana:7.17.22
+    container_name: taskflow-kibana
+    environment: {ELASTICSEARCH_HOSTS: "http://elasticsearch:9200"}
+    ports: ["5601:5601"]
+    depends_on: [elasticsearch]
+    networks: [backend]
+  fluentd:
+    build: ./logging/fluentd
+    container_name: taskflow-fluentd
+    ports: ["24224:24224"]
+    depends_on: [elasticsearch]
+    networks: [backend]
+  app:                       # override: send app stdout to Fluentd
+    depends_on: [fluentd]
+    logging:
+      driver: fluentd
+      options:
+        fluentd-address: localhost:24224
+        tag: taskflow.app
+        fluentd-async: "true"
+  db:
+    logging:
+      driver: fluentd
+      options:
+        fluentd-address: localhost:24224
+        tag: taskflow.db
+        fluentd-async: "true"
+volumes:
+  esdata:

@@ -1,0 +1,6 @@
+---
+# One command to build the whole server:  ansible-playbook site.yml
+- import_playbook: playbooks/configure.yml
+- import_playbook: playbooks/docker.yml
+- import_playbook: playbooks/kubernetes.yml
+- import_playbook: playbooks/deploy_app.yml

@@ -1,0 +1,119 @@
+// Phase 2 (CI), 9 (security) and 10/11 (release) - runs automatically on every `git push`
+// (GitHub webhook -> http://<jenkins>:8080/github-webhook/ ; polling is a fallback).
+pipeline {
+  agent any
+
+  options {
+    timestamps()
+    disableConcurrentBuilds()
+    buildDiscarder(logRotator(numToKeepStr: '15'))
+    timeout(time: 30, unit: 'MINUTES')
+  }
+
+  triggers {
+    githubPush()
+    pollSCM('H/5 * * * *')
+  }
+
+  environment {
+    IMAGE_REPO   = "YOUR_DOCKERHUB_USER/taskflow"            // <-- change me
+    IMAGE_TAG    = "${env.BUILD_NUMBER}-${env.GIT_COMMIT?.take(7) ?: 'local'}"
+    DOCKER_CREDS = credentials('dockerhub-creds')            // Jenkins credential: username+password
+    // SonarQube server "sonarqube" is configured under Manage Jenkins > System; token stored as credential
+  }
+
+  stages {
+    stage('Checkout') {
+      steps { checkout scm }
+    }
+
+    stage('Build & Unit Test') {
+      steps {
+        dir('app') {
+          sh '''
+            python3 -m venv .venv
+            . .venv/bin/activate
+            pip install --quiet -r requirements-dev.txt
+            pytest --junitxml=test-results.xml --cov=taskflow --cov-report=xml --cov-report=term
+          '''
+        }
+      }
+      post {
+        always { junit 'app/test-results.xml' }
+      }
+    }
+
+    stage('SonarQube Analysis') {
+      steps {
+        withSonarQubeEnv('sonarqube') {
+          script {
+            def scannerHome = tool 'sonar-scanner'
+            sh "${scannerHome}/bin/sonar-scanner -Dsonar.projectVersion=${IMAGE_TAG}"
+          }
+        }
+      }
+    }
+
+    stage('Quality Gate') {
+      steps {
+        timeout(time: 5, unit: 'MINUTES') { waitForQualityGate abortPipeline: true }
+      }
+    }
+
+    stage('Package: Docker Image') {
+      steps {
+        sh 'docker build -t ${IMAGE_REPO}:${IMAGE_TAG} -t ${IMAGE_REPO}:latest app'
+      }
+    }
+
+    stage('Image Security Scan') {
+      steps {
+        // fail the build on HIGH/CRITICAL vulnerabilities that have a fix available
+        sh 'trivy image --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed ${IMAGE_REPO}:${IMAGE_TAG}'
+      }
+    }
+
+    stage('Push Image') {
+      when { branch 'main' }
+      steps {
+        sh '''
+          echo "$DOCKER_CREDS_PSW" | docker login -u "$DOCKER_CREDS_USR" --password-stdin
+          docker push ${IMAGE_REPO}:${IMAGE_TAG}
+          docker push ${IMAGE_REPO}:latest
+        '''
+      }
+    }
+
+    stage('GitOps: Bump Image Tag') {
+      when { branch 'main' }
+      steps {
+        // ArgoCD watches k8s/base - committing the new tag IS the deployment.
+        withCredentials([usernamePassword(credentialsId: 'github-creds', usernameVariable: 'GH_USER', passwordVariable: 'GH_TOKEN')]) {
+          sh '''
+            sed -i "s|newTag: .*|newTag: \\"${IMAGE_TAG}\\"|" k8s/base/kustomization.yaml
+            git config user.email "jenkins@taskflow.local"
+            git config user.name  "jenkins-ci"
+            git add k8s/base/kustomization.yaml
+            git diff --cached --quiet || git commit -m "ci: deploy taskflow ${IMAGE_TAG} [skip ci]"
+            git push https://${GH_USER}:${GH_TOKEN}@github.com/${GH_USER}/taskflow-devops.git HEAD:main
+          '''
+        }
+      }
+    }
+
+    stage('Blue-Green Release') {
+      when { branch 'main' }
+      steps {
+        withCredentials([file(credentialsId: 'kubeconfig', variable: 'KUBECONFIG')]) {
+          sh 'IMAGE_REPO=${IMAGE_REPO} ./scripts/blue_green_deploy.sh ${IMAGE_TAG}'
+        }
+      }
+    }
+  }
+
+  post {
+    success { echo "Build ${env.BUILD_NUMBER} OK - image ${env.IMAGE_REPO}:${env.IMAGE_TAG}" }
+    failure { echo 'Build failed' /* bonus: slackSend channel: '#devops', color: 'danger', message: "FAILED ${env.JOB_NAME} #${env.BUILD_NUMBER}" */ }
+    cleanup { sh 'docker image prune -f || true' }
+  }
+}
